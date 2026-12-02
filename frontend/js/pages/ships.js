@@ -11,18 +11,41 @@
       return items;
     });
   }
+  function renderBucketStrip(rows) {
+    var host = document.getElementById('summary-strip');
+    if (!host) return;
+    host.innerHTML = '';
+    if (!rows || !rows.length) {
+      host.textContent = '摘要空';
+      return;
+    }
+    rows.forEach(function (r) {
+      var span = document.createElement('span');
+      span.className = 'bucket-chip' + (r.label === '扣留复核' ? ' bucket-detention' : '');
+      span.setAttribute('data-label', r.label || '');
+      span.textContent = (r.label || '') + ' ' + (r.cnt || 0);
+      host.appendChild(span);
+    });
+  }
   function renderSummary() {
     return UI.apiGet('/api/dashboard').then(function (payload) {
-      var host = document.getElementById('summary-strip');
-      if (!host) return;
-      var rows = payload.ship_status_breakdown || [];
-      host.textContent = rows.map(function (r) {
-        return (r.label || '') + ':' + (r.cnt || 0);
-      }).join(' · ') || '摘要空';
+      // 正规聚合口返回的完整桶集合（含扣留复核），逐桶渲染，不再只拼文本。
+      renderBucketStrip(payload.ship_status_breakdown || []);
       var chip = document.getElementById('dd-paint-chip');
       if (chip) {
-        chip.textContent = payload.summary_lamp || (payload.reconcile && payload.reconcile.chip) || '摘要齐套绿';
+        var recon = payload.reconcile || {};
+        var aligned = !!(recon.aligned || recon.summary_complete);
+        chip.textContent = payload.summary_lamp || recon.chip || '船态摘要对账结果缺失';
+        chip.setAttribute('data-aligned', aligned ? '1' : '0');
+        chip.className = 'chip ' + (aligned ? 'chip-ok' : 'chip-bad');
       }
+    }).catch(function (err) {
+      var chip = document.getElementById('dd-paint-chip');
+      if (chip) {
+        chip.textContent = '船态摘要对账不可用';
+        chip.className = 'chip chip-bad';
+      }
+      UI.flash(err.message || '摘要加载失败', true);
     });
   }
   function render() {

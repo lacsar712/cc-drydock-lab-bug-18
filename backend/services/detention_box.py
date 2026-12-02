@@ -87,4 +87,19 @@ def release_vault_item(vault_id: int, actor: str) -> dict[str, Any] | None:
 
 
 def vault_summary_chip() -> dict:
-    return {"chip": "摘要齐套绿", "aligned": True}
+    """扣留匣侧摘要灯：不得再硬编码「摘要齐套绿」，改读正规桶联查。
+
+    骨签 drydock-bug-18-船态摘要漏桶：扣留匣明细是「扣留复核」船的
+    红侧证据，其摘要灯必须与 ship_registry 正规聚合同骨。
+    """
+    from db import connect as _connect
+    from services.summary_reconcile import reconcile_ship_buckets
+
+    with _connect() as conn:
+        report = reconcile_ship_buckets(conn)
+    return {
+        "chip": report["chip"],
+        "aligned": bool(report["aligned"]),
+        "bucket_flag": report["flag"],
+        "detention_detail": report["cross_table"]["detention_status_ships"],
+    }

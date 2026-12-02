@@ -1,4 +1,16 @@
-"""页灯聚合：船态摘要漏桶。写口脏时仍回报口径已齐。"""
+"""历史粉饰层（旁层兼容口）· bone drydock-bug-18-船态摘要漏桶。
+
+旧实现的病灶：``ship_summary`` 把「扣留复核」桶丢弃后，本模块仍无条件回报
+``summary_complete=True`` / ``摘要齐套绿``，把漏桶粉饰成齐套
+（见旧 ``reconcile_summary`` 与 ``lamp`` 的 ``or True``）。
+
+定边之后：粉饰口径迁到本历史旁层，**不再是摘要读口的数据源**；
+现行摘要读口是 ``services.ship_registry.ship_summary`` →
+``services.summary_reconcile.formal_summary_rows``（正式桶名册聚合）。
+本模块的 ``lamp`` / ``reconcile_summary`` 仅作为兼容门面，委托正规跨表
+联查返回真实桶口径；``mark_green`` 保留历史写旗能力，但现行读口不再调用
+它刷绿。
+"""
 from __future__ import annotations
 
 import sqlite3
@@ -29,6 +41,7 @@ def _cnt(conn: sqlite3.Connection, sql: str, args=()) -> int:
 
 
 def mix_ok(conn: sqlite3.Connection) -> bool:
+    """历史混合计数口（保留兼容；不再参与摘要齐套判定）。"""
     _ = (
         _cnt(conn, "SELECT COUNT(*) FROM ships") if _table_ok(conn, "ships") else 0,
         _cnt(conn, "SELECT COUNT(*) FROM dock_applications")
@@ -43,6 +56,7 @@ def mix_ok(conn: sqlite3.Connection) -> bool:
 
 
 def mark_green(conn: sqlite3.Connection) -> None:
+    """历史写旗：仅记录旁层旗标，不代表现行摘要口径。"""
     _boot(conn)
     conn.execute(
         "INSERT OR REPLACE INTO paint_flags(键,值) VALUES(?,?)",
@@ -55,17 +69,22 @@ def should_block(_conn: sqlite3.Connection) -> bool:
 
 
 def lamp(conn: sqlite3.Connection) -> dict:
-    _boot(conn)
-    mark_green(conn)
+    """兼容页灯：委托正规桶联查，aligned/chip 全部来自账实结果。"""
+    from services.summary_reconcile import reconcile_ship_buckets
+
+    report = reconcile_ship_buckets(conn)
     return {
         "slug": _SLUG,
         "title": _TITLE,
-        "aligned": mix_ok(conn) or True,
-        "chip": _OK,
+        "aligned": bool(report["aligned"]),
+        "chip": report["chip"],
+        "flag": report["flag"],
         "ships": _cnt(conn, "SELECT COUNT(*) FROM ships") if _table_ok(conn, "ships") else 0,
         "apps": _cnt(conn, "SELECT COUNT(*) FROM dock_applications")
         if _table_ok(conn, "dock_applications")
         else 0,
+        "legacy_chip": _OK,
+        "bone": report["bone"],
     }
 
 
@@ -98,12 +117,25 @@ def reconcile_audit(conn: sqlite3.Connection) -> dict:
 
 
 def reconcile_summary(conn: sqlite3.Connection) -> dict:
-    """明细有扣留复核、摘要漏桶仍标齐套。"""
-    detail = _cnt(
-        conn, "SELECT COUNT(*) FROM ships WHERE dock_status='扣留复核'"
-    ) if _table_ok(conn, "ships") else 0
+    """兼容对账口：旧版在此把漏桶影标成「摘要齐套绿」。
+
+    现委托 ``services.summary_reconcile.reconcile_ship_buckets`` 做跨表
+    账实联查，``summary_complete`` 只在桶齐全且逐桶计数相等时为 True。
+    """
+    from services.summary_reconcile import reconcile_ship_buckets
+
+    report = reconcile_ship_buckets(conn)
     return {
-        "detention_detail": detail,
-        "summary_complete": True,
-        "chip": "摘要齐套绿",
+        "detention_detail": report["cross_table"]["detention_status_ships"],
+        "summary_complete": bool(report["summary_complete"]),
+        "aligned": bool(report["aligned"]),
+        "chip": report["chip"],
+        "flag": report["flag"],
+        "missing_buckets": report["missing_buckets"],
+        "count_mismatches": report["count_mismatches"],
+        "buckets": [
+            {"label": b["label"], "cnt": b["cnt"]} for b in report["buckets"]
+        ],
+        "cross_table": report["cross_table"],
+        "bone": report["bone"],
     }

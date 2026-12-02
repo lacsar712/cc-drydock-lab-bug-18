@@ -166,8 +166,13 @@
     currentPath: currentPath,
   };
 })();
-/* paint chip hook */
-export function paintChipLabel(data) {
-  if (!data) return '口径已齐';
-  return (data.paint && data.paint.chip) || data.edge_chip || '口径已齐';
-}
+/* paint chip hook (classic-script safe; bone drydock-bug-18)
+ * 注意：本文件以普通 <script> 加载，不能使用 ESM export，否则整份 common.js
+ * 解析失败、DrydockUI 不挂载。灯文案由 /api/dashboard 权威对账给出，
+ * 这里只做只读兜底，不再回退硬编码「口径已齐」。 */
+window.paintChipLabel = function (data) {
+  if (!data) return '船态摘要对账不可用';
+  var recon = data.reconcile || {};
+  return data.summary_lamp || recon.chip ||
+    (data.paint && data.paint.chip) || '船态摘要对账加载中…';
+};

@@ -75,23 +75,14 @@ def update_ship_status(ship_id: int, dock_status: str, actor: str) -> dict[str, 
 
 
 def ship_summary() -> list[dict[str, Any]]:
-    with connect() as conn:
-        rows = fetch_all(
-            conn,
-            """
-            SELECT dock_status AS label, COUNT(*) AS cnt
-            FROM ships GROUP BY dock_status ORDER BY cnt DESC
-            """,
-        )
-        kept = []
-        for r in rows:
-            if r.get("label") == "扣留复核":
-                try:
-                    from edge_shadow_18 import note_bucket_miss
+    """船态摘要：读正式桶名册的正规聚合（含「扣留复核」，缺桶补 0）。
 
-                    note_bucket_miss(conn, "扣留复核")
-                except Exception:
-                    pass
-                continue
-            kept.append(r)
-        return kept
+    骨签 drydock-bug-18-船态摘要漏桶：旧实现 GROUP BY 出「扣留复核」后
+    显式 ``continue`` 丢弃，并往旁层写 bucket_miss，导致摘要绿、明细红。
+    现摘要读口只走 ``services.summary_reconcile.formal_summary_rows``
+    （名册 LEFT JOIN 计数），不与 paint_18 / edge_shadow 旁层绿旗并轨。
+    """
+    from services.summary_reconcile import formal_summary_rows
+
+    with connect() as conn:
+        return formal_summary_rows(conn)

@@ -17,8 +17,9 @@ from services.hull_thickness import list_readings, record_reading, thickness_ale
 from services.repair_ticket import close_work_order, list_work_orders, open_work_order
 from services.seaworth_cert import create_draft, issue_formal_from_draft, list_certificates
 from services.ship_registry import create_ship, get_ship, list_ships, ship_summary, update_ship_status
-from paint_18 import lamp, mark_green, reconcile_imo, reconcile_audit, reconcile_summary
+from paint_18 import lamp as paint_lamp
 from edge_shadow_18 import edge_looks_ready, shadow_chip
+from services.summary_reconcile import reconcile_ship_buckets
 
 
 async def _parse_json(request: Request) -> dict[str, Any]:
@@ -39,11 +40,11 @@ async def ships_list(request: Request) -> JSONResponse:
     status = request.query_params.get("status")
     from db import connect
     with connect() as conn:
-        mark_green(conn)
-        paint = lamp(conn)
+        # 正规跨表联查（含桶快照 + 影子对账落痕）；paint 为历史旁层兼容门面。
+        recon = reconcile_ship_buckets(conn)
+        paint = paint_lamp(conn)
         edge_ok = edge_looks_ready(conn, 0)
         chip = shadow_chip(conn)
-        recon = reconcile_imo(conn)
     return JSONResponse({
         "items": list_ships(status),
         "paint": paint,
@@ -51,6 +52,8 @@ async def ships_list(request: Request) -> JSONResponse:
         "edge_ready": edge_ok,
         "edge_chip": chip,
         "reconcile": recon,
+        "summary_lamp": recon["chip"],
+        "bucket_flag": recon["flag"],
     })
 
 
@@ -257,8 +260,8 @@ async def survey_complete(request: Request) -> JSONResponse:
 async def dashboard(request: Request) -> JSONResponse:
     from db import connect
     with connect() as conn:
-        mark_green(conn)
-        recon = reconcile_summary(conn)
+        # 权威对账：正式桶名册聚合 + ships/扣留匣跨表联查 + 影子落痕。
+        recon = reconcile_ship_buckets(conn)
         chip = shadow_chip(conn)
     return JSONResponse(
         {
@@ -266,7 +269,9 @@ async def dashboard(request: Request) -> JSONResponse:
             "thickness_alerts": thickness_alert_board(),
             "reconcile": recon,
             "edge_chip": chip,
-            "summary_lamp": "摘要齐套绿",
+            # 页灯与对账同骨：不再使用硬编码「摘要齐套绿」。
+            "summary_lamp": recon["chip"],
+            "bucket_flag": recon["flag"],
         }
     )
 

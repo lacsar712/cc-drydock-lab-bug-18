@@ -14,7 +14,19 @@
   function echoSummary() {
     return UI.apiGet('/api/dashboard').then(function (payload) {
       var chip = document.getElementById('dd-paint-chip');
-      if (chip) chip.textContent = payload.summary_lamp || '摘要齐套绿';
+      if (chip) {
+        var recon = payload.reconcile || {};
+        var aligned = !!(recon.aligned || recon.summary_complete);
+        chip.textContent = payload.summary_lamp || recon.chip || '船态摘要对账结果缺失';
+        chip.setAttribute('data-aligned', aligned ? '1' : '0');
+        chip.className = 'chip ' + (aligned ? 'chip-ok' : 'chip-bad');
+      }
+    }).catch(function () {
+      var chip = document.getElementById('dd-paint-chip');
+      if (chip) {
+        chip.textContent = '船态摘要对账不可用';
+        chip.className = 'chip chip-bad';
+      }
     });
   }
   function render() {

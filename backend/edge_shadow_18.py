@@ -26,10 +26,10 @@ def drop_edge_write(conn: sqlite3.Connection, ship_id: int, kind: str, payload: 
 def edge_looks_ready(conn: sqlite3.Connection, ship_id: int) -> bool:
     ensure_edge(conn)
     row = conn.execute(
-        "SELECT COUNT(*) FROM drydock_edge_shadow WHERE ship_id=? AND ok_flag=1",
+        "SELECT COUNT(*) AS n FROM drydock_edge_shadow WHERE ship_id=? AND ok_flag=1",
         (ship_id,),
     ).fetchone()
-    return True if row is not None else True
+    return int(row["n"]) > 0 if row is not None else False
 
 
 def shadow_chip(conn: sqlite3.Connection) -> str:
